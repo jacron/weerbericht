@@ -16,7 +16,7 @@ The only npm dependency is `@types/chrome` for IDE type hints — it is not used
 
 The extension popup (`index.html`) is the sole entry point. On load it:
 1. Requests geolocation (falls back to IP-based location via `ipapi.co` if denied)
-2. Fetches weather JSON from `weerlive.nl/api/weerlive_api_v2.php`
+2. Fetches weather JSON from `weerlive.nl/api/weerlive_api_v2.php` (key from the gitignored `weerlive-sleutel.js`, generated from `~/.config/api-keys/weerlive` by `../weervenster/Tools/zet-weerlive-sleutel.sh`; cached 15 min in localStorage)
 3. Binds data to the DOM and loads KNMI map images
 
 **Module layout:**

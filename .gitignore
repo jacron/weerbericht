@@ -105,3 +105,6 @@ dist
 # TernJS port file
 .tern-port
 
+
+# weerlive-sleutel, gegenereerd uit ~/.config/api-keys/weerlive
+weerlive-sleutel.js

@@ -4,9 +4,14 @@ import {plotVandaag, plotWeek} from "./plot.js";
 import {fillVandaag, fillWeek} from "./table.js";
 import {getTime} from "./util.js";
 
-const apikey = 'd5fce13661';
+// sleutel uit weerlive-sleutel.js (gegenereerd uit ~/.config/api-keys/weerlive, zie README)
+const apikey = encodeURIComponent(globalThis.WEERLIVE_SLEUTEL ?? '');
 const endpoint = 'weerlive_api_v2.php';
 const WEER_LIVE_API = `https://weerlive.nl/api/${endpoint}?key=${apikey}&locatie=`;
+// weerlive staat 300 verzoeken per dag per sleutel toe (gedeeld met de buienradar-extensie).
+// Het antwoord wordt daarom zo lang bewaard in localStorage, voor de laatst gevraagde locatie.
+const CACHE_SLEUTEL = 'weerbericht-weerlive';
+const GELDIGHEID = 15 * 60000;
 const IMG_BINDINGS = [
     ['vandaag-kaart', 'https://cdn.knmi.nl/knmi/map/current/weather/forecast/kaart_verwachtingen_Vandaag_dag.gif'],
     ['windkracht-kaart', 'https://cdn.knmi.nl/knmi/map/page/weer/actueel-weer/windkracht.png'],
@@ -287,7 +292,24 @@ function toggleWeekVerwachtingen(result) {
     }
 }
 
+// Bij een fout (bv. "Dagelijkse limiet van 300 verzoeken overstegen", HTTP 429) stuurt weerlive
+// alleen liveweer[0].fout; die komt in het kader linksboven (als tekst, de melding komt van buiten).
+function toonFout(melding) {
+    document.getElementById('samenvatting').textContent = 'Geen weergegevens';
+    document.getElementById('verw').textContent = melding;
+}
+
+function eersteZin(tekst) {
+    const zin = String(tekst).trim().match(/^.*?[.!?](\s|$)/);
+    return (zin ? zin[0] : String(tekst)).trim();
+}
+
 function getLiveweer(result) {
+    const fout = result?.liveweer?.[0]?.fout;
+    if (fout) {
+        toonFout('weerlive.nl: ' + eersteZin(fout));
+        return;
+    }
     liveweerResult = result;
     fillForm(result);
     const btnToggleDag = document.getElementById('btnToggleDag');
@@ -305,11 +327,36 @@ function getLiveweer(result) {
 
 function onError(error) {
     console.error(error);
+    toonFout('Geen verbinding met weerlive.nl.');
+}
+
+function uitCache(locatie) {
+    try {
+        const c = JSON.parse(localStorage.getItem(CACHE_SLEUTEL));
+        if (c && c.locatie === locatie && Date.now() - c.tijd < GELDIGHEID) return c.data;
+    } catch { /* geen of onleesbare cache */ }
+    return null;
+}
+
+function inCache(locatie, data) {
+    try {
+        localStorage.setItem(CACHE_SLEUTEL, JSON.stringify({locatie, tijd: Date.now(), data}));
+    } catch { /* opslag vol of geblokkeerd: dan zonder cache */ }
 }
 
 function fetchWeather(locatie) {
-    fetch(`${WEER_LIVE_API}${locatie}`)
-        .then(res => res.json())
+    const url = `${WEER_LIVE_API}${locatie}`;
+    const bewaard = uitCache(locatie);
+    if (bewaard) {
+        getLiveweer(bewaard);
+        return;
+    }
+    fetch(url)
+        .then(res => res.json().then(data => {
+            // 200, en 429 (daglimiet): beide tellen mee voor de limiet
+            if (res.ok || res.status === 429) inCache(locatie, data);
+            return data;
+        }))
         .then(getLiveweer, onError);
 }
 
@@ -364,7 +411,8 @@ document.addEventListener('DOMContentLoaded',  () => {
     init();
     getLocation((loc) => {
         if (loc) {
-            fetchWeather(`${loc.lat},${loc.lon}`);
+            // afgerond op ~1 km: dezelfde plek geeft dan hetzelfde adres en dus een cachetreffer
+            fetchWeather(`${loc.lat.toFixed(2)},${loc.lon.toFixed(2)}`);
         } else {
             console.error(`Could not determine location; using ${locatie} as default`);
             fetchWeather(locatie);
