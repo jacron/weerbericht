@@ -353,8 +353,10 @@ function fetchWeather(locatie) {
     }
     fetch(url)
         .then(res => res.json().then(data => {
-            // 200, en 429 (daglimiet): beide tellen mee voor de limiet
-            if (res.ok || res.status === 429) inCache(locatie, data);
+            // Een foute sleutel geeft ook status 200, met liveweer[0].fout: niet bewaren, anders blijft
+            // de melding staan nadat de sleutel hersteld is. De daglimiet (429) wel.
+            const fout = data?.liveweer?.[0]?.fout;
+            if (res.status === 429 || (res.ok && !fout)) inCache(locatie, data);
             return data;
         }))
         .then(getLiveweer, onError);
